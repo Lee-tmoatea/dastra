@@ -6,8 +6,8 @@
 
 Claude 가 요청을 쓰면 Dot 이 Astra 를 불러 이 컴퓨터의 프로젝트를 읽게 하고, 그 답이 Claude Code 로 돌아옵니다. Astra 는 읽기만 합니다.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/Junhan2/dastra/blob/main/LICENSE)
-[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-2e7d32.svg)](https://github.com/Junhan2/dastra)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/Lee-tmoatea/dastra/blob/main/LICENSE)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-2e7d32.svg)](https://github.com/Lee-tmoatea/dastra)
 
 한국어 · [English](README.en.md)
 
@@ -18,7 +18,7 @@ Claude 가 요청을 쓰면 Dot 이 Astra 를 불러 이 컴퓨터의 프로젝�
 Claude Code 에 이렇게 말하면 됩니다.
 
 ```
-install https://github.com/Junhan2/dastra
+install https://github.com/Lee-tmoatea/dastra
 ```
 
 Claude 가 플러그인을 설치하고, 내 Dot 을 찾고, 시험 요청을 한 번 보내 확인합니다. Dot 지침에 무언가를 더하기 전에는 먼저 묻습니다. Ego Lite 나 ChatGPT 로그인처럼 빠진 것이 있으면 무엇을 하면 되는지 알려 주고, 해결되면 이어서 진행합니다.
@@ -26,7 +26,7 @@ Claude 가 플러그인을 설치하고, 내 Dot 을 찾고, 시험 요청을 �
 직접 설치하려면 아래 두 줄을 실행합니다.
 
 ```bash
-claude plugin marketplace add Junhan2/dastra
+claude plugin marketplace add Lee-tmoatea/dastra
 claude plugin install dastra@dastra
 ```
 
@@ -43,7 +43,7 @@ node "<installPath>/skills/astra/scripts/dastra.mjs" setup
 Claude 가 이 README 를 읽고 설치할 때 따르는 순서입니다. 직접 설치한다면 건너뛰세요.
 
 1. `node --version` 을 확인합니다. `node` 가 없거나 18 보다 낮으면 사용자에게 Node.js 18 이상(https://nodejs.org/)을 설치해 달라고 하고, 설치가 끝나면 이어갑니다.
-2. `claude plugin marketplace add Junhan2/dastra` 다음에 `claude plugin install dastra@dastra` 를 실행합니다. 셸에 `claude` 명령이 없으면 사용자에게 `/plugin marketplace add Junhan2/dastra` 와 `/plugin install dastra@dastra` 를 차례로 입력해 달라고 하고, 입력이 끝나면 이어갑니다.
+2. `claude plugin marketplace add Lee-tmoatea/dastra` 다음에 `claude plugin install dastra@dastra` 를 실행합니다. 셸에 `claude` 명령이 없으면 사용자에게 `/plugin marketplace add Lee-tmoatea/dastra` 와 `/plugin install dastra@dastra` 를 차례로 입력해 달라고 하고, 입력이 끝나면 이어갑니다.
 3. `claude plugin list --json` 에서 `dastra@dastra` 의 `installPath` 를 읽습니다.
 4. `node "<installPath>/skills/astra/scripts/dastra.mjs" setup` 을 실행합니다. 종료 코드가 0 이 아니면 마지막 줄이 말하는 대로 처리하고(모든 코드는 `skills/astra/SKILL.md` 의 표에 있습니다) 설정을 다시 돌립니다. 종료 코드 13 이면 출력된 블록을 사용자에게 보여 주고 Dot 지침에 더할지 묻습니다. 승인할 때만 `--add-block` 을 붙여 설정을 돌립니다. Dot 이 묻는 승인 질문에 사용자 대신 답하지 않습니다.
 5. 설정이 0 으로 끝나면 사용자에게 이렇게만 알립니다. "dastra 를 설치하고 시험까지 마쳤습니다. 새 세션에서 'Astra 한테 검토 받아 줘' 처럼 부탁하면 됩니다. 지금 세션에서 쓰려면 먼저 /reload-plugins 를 입력하세요."

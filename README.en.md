@@ -6,8 +6,8 @@
 
 Claude writes the request, your dot summons Astra to read your project on this computer, and the answer comes back to your session. Astra only reads.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/Junhan2/dastra/blob/main/LICENSE)
-[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-2e7d32.svg)](https://github.com/Junhan2/dastra)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/Lee-tmoatea/dastra/blob/main/LICENSE)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-2e7d32.svg)](https://github.com/Lee-tmoatea/dastra)
 
 [한국어](README.md) · English
 
@@ -18,7 +18,7 @@ Claude writes the request, your dot summons Astra to read your project on this c
 Say this to Claude Code:
 
 ```
-install https://github.com/Junhan2/dastra
+install https://github.com/Lee-tmoatea/dastra
 ```
 
 Claude installs the plugin, finds your dot and sends one test request through it. It asks you before it adds anything to your dot's custom instructions. When something is missing, such as Ego Lite or a ChatGPT sign-in, it tells you exactly what to do and carries on from there.
@@ -26,7 +26,7 @@ Claude installs the plugin, finds your dot and sends one test request through it
 To install by hand:
 
 ```bash
-claude plugin marketplace add Junhan2/dastra
+claude plugin marketplace add Lee-tmoatea/dastra
 claude plugin install dastra@dastra
 ```
 
@@ -43,7 +43,7 @@ To use it in the session you installed it from, type `/reload-plugins` first. A 
 The order Claude follows when it reads this README to install dastra. Skip it if you install by hand.
 
 1. Check `node --version`. If there is no `node`, or it is older than 18, ask the user to install Node.js 18 or newer (https://nodejs.org/) and continue once they have.
-2. Run `claude plugin marketplace add Junhan2/dastra`, then `claude plugin install dastra@dastra`. If the shell has no `claude` command, ask the user to type `/plugin marketplace add Junhan2/dastra` and then `/plugin install dastra@dastra`, and continue once they have.
+2. Run `claude plugin marketplace add Lee-tmoatea/dastra`, then `claude plugin install dastra@dastra`. If the shell has no `claude` command, ask the user to type `/plugin marketplace add Lee-tmoatea/dastra` and then `/plugin install dastra@dastra`, and continue once they have.
 3. Read the `installPath` of `dastra@dastra` from `claude plugin list --json`.
 4. Run `node "<installPath>/skills/astra/scripts/dastra.mjs" setup`. When it exits with a code other than 0, do what its last line says (the table in `skills/astra/SKILL.md` lists every code), then run setup again. For exit code 13, show the user the printed block and ask whether to add it to their dot's custom instructions; only with their yes, run setup with `--add-block`. Never answer the dot's approval questions for the user.
 5. When setup exits 0, tell the user: "dastra is installed and tested. In a new session, ask things like 'ask Astra to review this'. To use it in this session, type /reload-plugins first."
