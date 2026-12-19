@@ -3,12 +3,13 @@
   "owner": {
     "name": "Junhan2"
   },
-  "description": "Ask GPT-6.2 Astra for a second opinion from Claude Code, through your ChatGPT dot.",
+  "description": "Individual and batch Astra reviews from Claude Code via your ChatGPT dot.",
   "plugins": [
     {
       "name": "dastra",
       "source": ".",
-      "description": "Claude Code sends a read-only request to your ChatGPT dot, the dot summons GPT-6.2 Astra on this computer, and the answer comes back to the session. One setup command finds your dot, checks every link and sends a test request."
+      "description": "Read-only Astra reviews via your ChatGPT dot. Supports model and effort checks, up to six jobs per request, priority queues, retries for failed items, opt-in caching and weekly allowance checks.",
+      "version": "1.0.0"
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 # dastra
 
-**Ask GPT-6.2 Astra for a second opinion from Claude Code, through your ChatGPT dot**
+**Ask GPT-6.2 or GPT-6.3 Astra for a second opinion from Claude Code, through your ChatGPT dot**
 
 Claude writes the request, your dot summons Astra to read your project on this computer, and the answer comes back to your session. Astra only reads.
 
@@ -12,6 +12,37 @@ Claude writes the request, your dot summons Astra to read your project on this c
 [한국어](README.md) · English
 
 </div>
+
+## Fork v1.0_261219 · plugin 1.0.0
+
+Run from the checkout. An installed plugin can still point at a different release. Live reviews may consume your ChatGPT allowance.
+
+```bash
+node skills/astra/scripts/dastra.mjs --version
+node skills/astra/scripts/dastra.mjs usage
+node skills/astra/scripts/dastra.mjs ask --project . --file review.txt --model "GPT-6.3 Astra" --effort high
+node skills/astra/scripts/dastra.mjs batch --file jobs.json --no-files --effort low --priority normal --stop-at 12
+node skills/astra/scripts/dastra.mjs read <request-id>
+node skills/astra/scripts/dastra.mjs retry <request-id> --file jobs.json --no-files --effort low --stop-at 12
+```
+
+Example UTF-8 `jobs.json`
+
+```json
+[
+  {"id":"bounds","prompt":"Check indices 0 through 3 for a list of length 3."},
+  {"id":"units","prompt":"Check the claim that 120 seconds equals 3 minutes."}
+]
+```
+
+- **Model and replies** — An explicit model overrides the saved default for this invocation. Effort defaults to `ultra`. Use `--json` to see status and attachment metadata for one review. Both response markers must appear in the same message. This does not download images. A reported model or effort mismatch fails the item. Missing information is marked `unknown`. Dot's report cannot prove backend execution.
+- **Batch** — Use 1–6 distinct prompts with unique IDs matching `[a-z][a-z0-9_-]{0,39}`. One message requests concurrent review. The parent conversation is shared. Avoid this for blind reviews. `--no-files` omits the project path and instructs workers to use only the prompt. It does not enforce a sandbox.
+- **Queue** — Separate commands targeting the same Dot wait in high, normal or low priority order without preemption. Use `read` for an uncertain delivery. After a partial response, keep successful rows. Use the original batch, model, effort, scope, inputs and allowance floor with `retry`. Only failed items are submitted and returned.
+- **Allowance** — Before a send, the remaining weekly percentage must be readable and above the greater of numeric `stopAt` in the config and `--stop-at` (default 0). The example uses 12 for one command. The meter is sampled again after dispatch. Readbacks and pure cache hits do not send new reviews. Displayed changes are not token or billing measurements.
+- **Cache** — Off by default. For stable, non-sensitive reviews only, use `--cache --input src/a.js --input src/b.js` or `--cache --no-files`. List all relevant files. Review instructions are limited to those paths. Reuse depends on account, project, prompt, model, effort and file contents. TTL defaults to 3600 seconds, with `--ttl` accepting 1–86400. Only successful results with matching reported specs are cached. Avoid caching live data or independent reviews.
+- **Local records** — `~/.cache/dastra/reviews/<identifier>/usage.jsonl` records sends, cache hits, elapsed time and allowance. Recovery metadata lives in `requests` and `pending`. The optional `cache` folder stores response text. Expiration limits reuse. Files can remain after expiration and uninstall.
+
+Run `node --test tests/review.test.mjs` from the checkout for offline tests.
 
 ## Install
 
@@ -71,7 +102,7 @@ Claude writes the request, sends it in the background and shows you Astra's answ
 
 1. Claude writes the request and runs `dastra.mjs ask` in the background.
 2. dastra opens your dot's chat in a tab of its own in Ego Lite and sends the request with a request number. It never touches your mouse or your windows.
-3. Your dot summons GPT-6.2 Astra, which reads the named folder on this computer through the ChatGPT desktop app, read only.
+3. Your dot summons the selected Astra model, which reads the named folder on this computer through the ChatGPT desktop app, read only.
 4. The dot writes the answer between two lines that carry the request number. dastra reads it, closes its tab and hands the answer to Claude.
 
 ## What setup does
@@ -122,7 +153,10 @@ Run setup again. It checks every link in order, and its last line says what to f
 | 13 | the standing-approval block is not in your dot's custom instructions |
 | 14 | your dot cannot read this computer: allow it in the ChatGPT desktop app |
 | 15 | no Astra model is open to your account |
-| 3 | the test did not finish in time |
+| 3 | delivery or response uncertain. Read the existing ID |
+| 16 | queue timeout, duplicate or unresolved request |
+| 17 | allowance missing or at the stop threshold |
+| 18 | one or more batch items failed |
 
 ## Remove
 

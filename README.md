@@ -2,7 +2,7 @@
 
 # dastra
 
-**Claude Code 에서 ChatGPT Dot 을 거쳐 GPT-6.2 Astra 에게 의견을 받는 플러그인**
+**Claude Code 에서 ChatGPT Dot 을 거쳐 Astra 6.2·6.3 에게 의견을 받는 플러그인**
 
 Claude 가 요청을 쓰면 Dot 이 Astra 를 불러 이 컴퓨터의 프로젝트를 읽게 하고, 그 답이 Claude Code 로 돌아옵니다. Astra 는 읽기만 합니다.
 
@@ -12,6 +12,37 @@ Claude 가 요청을 쓰면 Dot 이 Astra 를 불러 이 컴퓨터의 프로젝�
 한국어 · [English](README.en.md)
 
 </div>
+
+## 포크 v1.0_261219 · 플러그인 1.0.0
+
+이 폴더에서 동작하는 명령입니다. 원격 저장소 설치와 로컬 소스 실행은 별개입니다. 실제 요청은 ChatGPT 사용량을 소모할 수 있습니다.
+
+```bash
+node skills/astra/scripts/dastra.mjs --version
+node skills/astra/scripts/dastra.mjs usage
+node skills/astra/scripts/dastra.mjs ask --project . --file review.txt --model "GPT-6.3 Astra" --effort high
+node skills/astra/scripts/dastra.mjs batch --file jobs.json --no-files --effort low --priority normal --stop-at 12
+node skills/astra/scripts/dastra.mjs read <요청ID>
+node skills/astra/scripts/dastra.mjs retry <요청ID> --file jobs.json --no-files --effort low --stop-at 12
+```
+
+예시 `jobs.json`은 UTF-8로 작성합니다.
+
+```json
+[
+  {"id":"bounds","prompt":"길이 3인 배열의 인덱스를 0부터 3까지 순회할 때 오류를 검토해 주세요."},
+  {"id":"units","prompt":"120초가 3분이라는 설명을 검산해 주세요."}
+]
+```
+
+- **모델과 대화** — 명령의 모델을 설정값보다 우선합니다. 지정하지 않으면 저장된 모델을 사용하며 추론 기본값은 `ultra`입니다. `--json`은 단건 결과에도 상태와 첨부 정보(메시지 ID, 순번, 크기)를 표시합니다. 시작과 끝 표시가 같은 답변 안에서 일치해야 합니다. 이미지 원본은 내려받지 않습니다. 모델이 다르게 보고되면 실패하고 보고가 없으면 `unknown`으로 표시합니다. 서버 내부 모델이나 병렬 실행을 증명하지 않습니다.
+- **병렬 검토** — 같은 범위의 작업 1~6개를 한 메시지로 보냅니다. ID는 소문자 영문자로 시작해 소문자·숫자·밑줄·하이픈을 포함한 40자까지 허용합니다. ID와 요청문을 중복하지 마세요. 상위 대화가 공유되므로 독립 풀이에는 쓰지 마세요. `--no-files`는 프로젝트 경로를 보내지 않고 텍스트만 사용하도록 지시합니다. 실행 권한을 기술적으로 격리하는 기능은 아닙니다.
+- **대기열** — 동일 Dot에 보내는 별도 명령은 `high`, `normal`, `low` 순으로 대기합니다. 진행 중인 요청을 중단하지 않습니다. 중복 전송을 막으며 전송 결과가 불확실하면 원래 ID로 조회합니다. 일부 실패 시 성공 결과를 보존하고 원래 입력·모델·추론·범위·중단선으로 `retry`를 실행합니다. 새 출력에는 재검토한 항목만 포함됩니다.
+- **사용량** — 전송 전후의 주간 잔여율을 기록합니다. 예시의 12는 이번 명령에만 쓰는 값입니다. 설정 파일의 숫자 `stopAt`과 `--stop-at` 중 큰 값을 적용합니다. 둘 다 없으면 0입니다. 잔여율을 판독할 수 없거나 기준 이하이면 새 요청을 멈춥니다. `read`와 캐시만 사용한 응답은 추가 요청이 없습니다. 화면 표시의 차이는 실제 토큰 사용량이나 특정 작업의 청구 금액을 뜻하지 않습니다.
+- **캐시** — 기본값은 꺼짐입니다. 고정된 자료에만 `--cache --input src/a.js --input src/b.js` 또는 `--cache --no-files`를 붙입니다. 파일 검토 범위를 각 입력 경로로 제한하도록 지시합니다. 계정·프로젝트·모델·추론·질문·입력 파일 내용으로 구분합니다. 기본 3,600초, `--ttl`은 1~86,400초입니다. 보고된 모델·추론이 일치하는 성공 결과만 대상입니다. 매번 새 판단이 필요하거나 기밀·실시간 자료가 있으면 캐시를 켜지 마세요.
+- **로컬 기록** — `~/.cache/dastra/reviews/<식별값>/`의 `usage.jsonl`에는 호출·캐시·시간·잔여율을 기록합니다. `requests`와 `pending`에는 복구 정보가 남습니다. 캐시를 켜면 `cache`에 답변 본문을 저장합니다. 만료는 재사용을 제한하며 디스크에서 즉시 삭제하지 않습니다. 제거 명령도 이 기록을 지우지 않습니다.
+
+외부 전송 없는 회귀 시험은 저장소 루트에서 `node --test tests/review.test.mjs`로 실행합니다.
 
 ## 설치
 
@@ -71,7 +102,7 @@ Claude 가 요청을 써서 뒤에서 보내고, 답이 오면 보여 줍니다.
 
 1. Claude 가 요청을 쓰고 `dastra.mjs ask` 를 뒤에서 실행합니다.
 2. dastra 가 Ego Lite 의 자기 탭에서 Dot 채팅을 열고 요청 번호를 붙여 보냅니다. 마우스나 창은 건드리지 않습니다.
-3. Dot 이 GPT-6.2 Astra 를 부르고, Astra 는 ChatGPT 데스크톱 앱을 통해 이 컴퓨터의 지정 폴더를 읽기만 합니다.
+3. Dot 이 선택된 Astra 를 부르고, Astra 는 ChatGPT 데스크톱 앱을 통해 이 컴퓨터의 지정 폴더를 읽기만 합니다.
 4. Dot 은 요청 번호가 들어간 두 줄 사이에 답을 씁니다. dastra 는 그 답을 읽어 Claude 에게 넘기고 탭을 닫습니다.
 
 ## 설정이 하는 일
@@ -122,7 +153,10 @@ dastra 는 내 Ego Lite 브라우저에서 ChatGPT 웹 화면을 대신 조작�
 | 13 | Dot 지침에 상시 허용 블록이 없음 |
 | 14 | Dot 이 이 컴퓨터를 읽지 못함: ChatGPT 데스크톱 앱에서 접근 허용 필요 |
 | 15 | 계정에서 쓸 수 있는 Astra 모델이 없음 |
-| 3 | 시험이 시간 안에 끝나지 않음 |
+| 3 | 전송 또는 응답이 불확실함. 원래 ID로 조회 |
+| 16 | 대기 시간 초과·중복·미확정 요청 |
+| 17 | 사용량 판독 실패 또는 중단 기준 도달 |
+| 18 | 묶음 검토에 실패 항목이 있음 |
 
 ## 지우기
 

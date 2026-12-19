@@ -1,7 +1,7 @@
 {
   "name": "dastra",
-  "version": "0.1.1",
-  "description": "Ask GPT-6.2 Astra for a second opinion from Claude Code, through your ChatGPT dot. Claude writes the request, your dot summons Astra to read your project on this computer (read only), and the answer comes back to the session. One setup command finds your dot, checks every link and sends a test request.",
+  "version": "1.0.0",
+  "description": "Read-only Astra reviews via your ChatGPT dot. Supports model and effort checks, up to six jobs per request, priority queues, retries for failed items, opt-in caching and weekly allowance checks.",
   "author": {
     "name": "Junhan2 (original), Lee-tmoatea (fork)",
     "url": "https://github.com/Lee-tmoatea"

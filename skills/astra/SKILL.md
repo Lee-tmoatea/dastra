@@ -1,12 +1,12 @@
 ---
 name: astra
-description: Ask GPT-6.2 Astra, through the user's ChatGPT dot, for a second opinion, code review, bug investigation or analysis of the current project, read only. Use when the user says "ask Astra", "Astra review", "get Astra's opinion", "ask my dot", "아스트라한테 물어봐", "Astra 의견", "Astra 리뷰", or asks to set up, check or remove dastra. Build the request from the conversation; do not ask the user to write it.
+description: Ask GPT-6.2 or GPT-6.3 Astra, through the user's ChatGPT dot, for a second opinion, code review, bug investigation or analysis of the current project, read only. Use when the user says "ask Astra", "Astra review", "get Astra's opinion", "ask my dot", "아스트라한테 물어봐", "Astra 의견", "Astra 리뷰", or asks to set up, check or remove dastra. Build the request from the conversation; do not ask the user to write it.
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/dastra.mjs" *)
 ---
 
 # Ask Astra through the dot
 
-The request goes into the user's ChatGPT dot chat through the Ego Lite browser. The dot summons GPT-6.2 Astra, which reads the project folder on this computer, read only, and answers in the chat; the script brings that answer back here.
+The request goes into the user's ChatGPT dot chat through the Ego Lite browser. The dot summons GPT-6.2 or GPT-6.3 Astra, which reads the project folder on this computer, read only, and answers in the chat; the script brings that answer back here.
 
 ## Ask
 
@@ -20,6 +20,16 @@ The request goes into the user's ChatGPT dot chat through the Ego Lite browser. 
    Options: `--effort <level>` (default `ultra`), `--timeout <minutes>` (default 30). `read <id>` reads the answer to a request that timed out, without sending it again. `check` opens the dot chat and sends nothing.
 
 The dot knows nothing about this conversation. Say what you want, which files or commit, what you already ruled out, and the shape of the answer (a verdict, findings with file:line, or a unified diff). When `--project` is wider than one project, list what must not be opened: secrets and credentials, conversation logs and shell histories, personal files, and other people's material.
+
+## Reviews in v1.0_261219
+
+- `ask` and `batch` accept `--model "GPT-6.2 Astra"` or `--model "GPT-6.3 Astra"` for one invocation. Preserve the user's requested effort. Actual backend execution is unverified. Report unknown specs explicitly.
+- For a requested parallel review, write a UTF-8 JSON array of 1–6 objects with unique lowercase IDs, e.g. `[{"id":"bounds","prompt":"Review boundary handling"},{"id":"units","prompt":"Check time units"}]`. Group only jobs that may share a parent conversation, files and permissions. Use `batch --project <root> --file <jobs.json>` with the same Node entrypoint. This asks for concurrent workers in one message. It does not guarantee parallel execution or blind independence.
+- `--no-files` asks for text-only review without including the project path. Otherwise the standing read-only limits still apply. Use repeatable `--input <relative-file>` to scope the review. Never send secrets.
+- The queue accepts `--priority high|normal|low`. Honor the project's usage floor with `--stop-at <percent>`. Run `usage` for the weekly remaining percentage. A missing reading or a value at or below the floor blocks dispatch. Do not lower a floor to get past a stop.
+- Cache is off by default. Use `--cache` only for stable, non-sensitive requests with all input files identified by `--input`, or with `--no-files`. It stores successful response text on disk. No caching for fresh or blind reviews, web facts, or changing context.
+- On 3 or 16, inspect the original request with `read <id>` if an ID is available. Do not submit the same prompt again when delivery is uncertain. On 17 stop. On 18 preserve the successful rows and report failed IDs. If a retry is appropriate and authorized, use `retry <id> --file <same-jobs.json>` with the original scope, model, inputs, effort and floor. Only failed IDs are sent. Use the new request ID for any later recovery.
+- Only the current reply's attachment metadata is returned by `--json`. Never claim to have saved an image or verified it from the metadata alone.
 
 ## Using the answer
 

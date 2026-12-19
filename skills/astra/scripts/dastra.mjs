@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// dastra: Claude Code asks GPT-6.2 Astra through the user's ChatGPT dot.
+// dastra: Claude Code asks Astra through the user's ChatGPT dot.
 // The request goes into the dot's chat through the Ego Lite browser. The dot summons Astra, which reads the named
 // folder on this computer (read only) and answers in the chat, and this script brings that answer back.
 // Nothing here moves the mouse or takes focus: Ego Lite drives a task space of its own.
@@ -8,6 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { VERSION, MODELS, selectReply, weeklyRemaining } from "./protocol.mjs";
+import { runReview } from "./review_v1.0_261219.mjs";
 
 const HOME = os.homedir();
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -22,7 +25,6 @@ const DOTS_URL = "https://chatgpt.com/dots";
 const INSTRUCTIONS_URL = "https://chatgpt.com/settings/personalization?instructions=dot";
 const COMPOSER = '[contenteditable="true"]';
 const POLL_MS = 10000;
-const MODELS = ["GPT-6.2 Astra", "GPT-6.3 Astra"];
 // The dot passes this on when OpenAI does not let the ChatGPT account use the model it was asked for.
 const UNSUPPORTED = "is not supported when using Codex with a ChatGPT account";
 const EXIT = { failed: 1, usage: 2, timeout: 3, ego: 10, signIn: 11, noDot: 12, block: 13, computer: 14, model: 15 };
@@ -45,8 +47,7 @@ function say(message) {
 }
 
 function die(code, message) {
-  say(message);
-  process.exit(code);
+  throw Object.assign(new Error(message), { exit:code });
 }
 
 // Show the standing-approval block, then stop: the user decides whether it goes into the dot's instructions.
@@ -60,8 +61,8 @@ function parseArgs(argv) {
   const args = [...argv];
   if (args[0] && !args[0].startsWith("-")) opts.cmd = args.shift();
   if (!Object.hasOwn(COMMANDS, opts.cmd)) die(EXIT.usage, `unknown command ${opts.cmd} (${Object.keys(COMMANDS).join(", ")})`);
-  if (opts.cmd === "read") opts.id = args.shift();
-  if (opts.cmd === "read" && !/^r[0-9a-z]+$/.test(opts.id || "")) die(EXIT.usage, "read takes the request id that ask printed");
+  if (["read","retry"].includes(opts.cmd)) opts.id = args.shift();
+  if (["read","retry"].includes(opts.cmd) && !/^r[0-9a-z]+$/.test(opts.id || "")) die(EXIT.usage, "read takes the request id that ask printed");
   while (args.length) {
     const a = args.shift();
     const value = () => (args.length ? args.shift() : die(EXIT.usage, `${a} needs a value`));
@@ -69,6 +70,13 @@ function parseArgs(argv) {
     else if (a === "--file") opts.file = value();
     else if (a === "--effort") opts.effort = value();
     else if (a === "--timeout") opts.timeoutMin = Number(value());
+    else if (a === "--priority") opts.priority = value();
+    else if (a === "--stop-at") opts.stopAt = Number(value());
+    else if (a === "--cache") opts.cache = true;
+    else if (a === "--ttl") opts.ttl = Number(value());
+    else if (a === "--input") (opts.inputs ??= []).push(value());
+    else if (a === "--no-files") opts.noFiles = true;
+    else if (a === "--json") opts.json = true;
     else if (a === "--profile") opts.profile = value();
     else if (a === "--model") opts.model = value();
     else if (a === "--add-block") opts.addBlock = true;
@@ -78,6 +86,9 @@ function parseArgs(argv) {
   opts.timeoutMin ??= opts.cmd === "setup" ? 12 : 30;
   if (!Number.isFinite(opts.timeoutMin) || opts.timeoutMin <= 0) die(EXIT.usage, "--timeout takes minutes");
   if (opts.model && !MODELS.includes(opts.model)) die(EXIT.usage, `--model takes ${MODELS.map((m) => `"${m}"`).join(" or ")}`);
+  if (opts.stopAt != null && (!Number.isFinite(opts.stopAt) || opts.stopAt < 0 || opts.stopAt > 100)) die(EXIT.usage,"Invalid --stop-at");
+  if (opts.noFiles && opts.cmd === "setup") die(EXIT.usage, "setup uses a file check. Use --no-test to skip it.");
+  if (opts.ttl != null && !opts.cache) die(EXIT.usage,"--ttl needs --cache");
   return opts;
 }
 
@@ -123,15 +134,14 @@ const isBlank = (url) => url === "about:blank" || String(url).startsWith("chrome
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const openSpace = async (name, profileId) => {
   const entry = (await listTaskSpaces()).find((s) => s.name === name);
-  return !entry ? await createTaskSpace(name, profileId ? { profileId } : {})
-    : entry.ownership === "user" ? await claimTaskSpace(name)
-    : entry.ownership === "agentDelegatedToUser" ? await takeOverTaskSpace(name)
-    : await useTaskSpace(name);
+  if (!entry) return await createTaskSpace(name, profileId ? { profileId } : {});
+  if (entry.ownership === "user" || entry.ownership === "agentDelegatedToUser") throw Error("User owns this task space. Stopping.");
+  return await useTaskSpace(name);
 };
 const task = P.space ? await openSpace(P.space, P.profileId) : null;
 ${body}`;
-  const win = process.platform === "win32";
-  const run = spawnSync(win ? `"${egoPath}"` : egoPath, ["nodejs"], { input: script, encoding: "utf8", timeout: timeoutMs, shell: win, windowsHide: true });
+  const shell = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(egoPath);
+  const run = spawnSync(shell ? `"${egoPath}"` : egoPath, ["nodejs"], { input: script, encoding: "utf8", timeout: timeoutMs, shell, windowsHide: true });
   // ego-browser writes console.log to stderr, so look in both streams.
   const all = `${run.stdout || ""}\n${run.stderr || ""}`;
   const line = all.split("\n").find((l) => l.startsWith("DASTRA_RESULT "));
@@ -151,15 +161,16 @@ function bestEffort(egoPath, params, body, what) {
 // Open the dot chat in a page of its own and leave it ready to type into.
 const OPEN = `
 const tabs = await task.tabs();
-const spare = tabs.find((t) => isBlank(t.url));
+const spare = tabs.find((t) => isBlank(t.url) && t.openedBy !== "unknown");
 const page = spare ? task.page(spare.label) : await task.newPage();
 await page.goto(P.dotUrl).catch(() => {});
 await page.waitForSelector(P.composer, { timeout: 30000 }).catch(() => {});
-const at = await page.evaluate((sel) => ({
+const at = await page.evaluate(({sel,url}) => ({
+  correct: location.origin === "https://chatgpt.com" && location.origin + location.pathname === new URL(url).origin + new URL(url).pathname,
   path: location.pathname,
   boxes: document.querySelectorAll(sel).length,
   signedOut: ${SIGNED_OUT},
-}), P.composer);
+}), {sel:P.composer,url:P.dotUrl});
 `;
 
 const CLOSE_PAGE = `
@@ -194,29 +205,17 @@ function marks(id) {
 function send(egoPath, base, id, message) {
   return ego(egoPath, { ...base, ...marks(id), message }, `${OPEN}${CLOSE_PAGE}${MARK_OFF}
 const boxText = () => page.evaluate((sel) => document.querySelector(sel).innerText.trim(), P.composer);
-// A request of ours that did not go out comes back as a draft when the chat opens again: it is ours to clear.
-const clearOurs = async () => {
-  if (!/^\\[ASTRA r[0-9a-z]+\\]/.test(await boxText())) return;
-  await page.click(P.composer, { label: "clear an unsent dastra request" });
-  await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.press("Backspace");
-  await sleep(500);
-};
 const notSent = async (result) => {
   await closePage(page.label);
-  out({ ok: false, ...result });
+  out({ ok: false, notSent:true, ...result });
 };
-if (!at.path.startsWith("/dots/") || at.boxes !== 1) {
+if (!at.correct || at.boxes !== 1) {
   await notSent({ signedOut: at.signedOut, why: "the dot chat did not open" });
 } else {
   // ChatGPT restores an unsent draft a moment after the chat opens, so wait for the box to stay empty.
   let draft = "";
   for (let i = 0; i < 6 && !draft; i++) {
     if (i) await sleep(500);
-    draft = await boxText();
-  }
-  if (draft) {
-    await clearOurs();
     draft = await boxText();
   }
   if (draft) await notSent({ why: "the dot's message box already holds unsent text" });
@@ -238,14 +237,13 @@ if (!at.path.startsWith("/dots/") || at.boxes !== 1) {
     // A setting can make Enter add a line instead of sending: then press the send button. Either way a slow chat
     // gets a few more seconds to show the message.
     let sent = await waitSent(8);
-    if (!sent) {
+    if (!sent && (await boxText()) === P.message.trim()) {
       await pressTurnedOn();
       sent = await waitSent(12);
     }
     if (sent) out({ ok: true, label: page.label });
     else {
-      await clearOurs();
-      await notSent({ why: "the message did not show up in the chat" });
+      out({ ok:false, notSent:false, why:"Send not confirmed" });
     }
   }
 }`);
@@ -275,7 +273,9 @@ const messages = await task.page(P.label).evaluate(async ({ begin, end }) => {
       for (let i = 0; i < 10 && empty((el = row(id) || el)); i++) await sleep(100);
     }
     const text = textOf(el);
-    picked.unshift({ dot: el.hasAttribute("data-dot-message"), text });
+    const imgs = [...el.querySelectorAll(".message-surface img")].filter(im => im.naturalWidth >= 256 && im.naturalHeight >= 256)
+      .map((im,index) => ({messageId:id, index:index+1, width:im.naturalWidth, height:im.naturalHeight}));
+    picked.unshift({ dot: el.hasAttribute("data-dot-message"), text, imgs });
     if (text.includes(begin) || text.includes(end)) break;
     let at = ids().indexOf(id);
     if (at === 0) {
@@ -293,17 +293,8 @@ const messages = await task.page(P.label).evaluate(async ({ begin, end }) => {
 // The reply is what stands between the dot's start and closing lines for this request. Several sessions share the
 // one chat, so other requests and their answers can sit between our message and our answer.
 function readReply(egoPath, base, label, id) {
-  return ego(egoPath, { ...base, ...marks(id), label }, `${WALK}
-const asked = messages.findLastIndex((m) => m.text.includes(P.end));
-const answers = messages.slice(asked + 1).filter((m) => m.dot);
-const text = answers.map((m) => m.text).join("\\n");
-const to = text.indexOf(P.done);
-const upTo = to < 0 ? text : text.slice(0, to);
-const start = upTo.lastIndexOf(P.begin);
-const body = (start < 0 ? upTo : upTo.slice(start + P.begin.length)).trim();
-// Without either mark in reach, what was walked over belongs to other requests.
-const found = asked >= 0 || start >= 0;
-out({ done: found && to >= 0, marked: start >= 0, text: found ? body : "" });`);
+  return ego(egoPath, { ...base, ...marks(id), id, label }, `${WALK}
+out((${selectReply.toString()})(messages, P.id));`);
 }
 
 function closePage(egoPath, base, label) {
@@ -323,6 +314,7 @@ function waitForReply(egoPath, base, label, id, timeoutMin) {
     try {
       last = readReply(egoPath, base, label, id);
     } catch (error) {
+      if (/User owns|user.control|takeover|agentDelegatedToUser/i.test(error.message)) throw error;
       say(error.message.slice(0, 200));
       continue;
     }
@@ -360,26 +352,6 @@ function withLock(work) {
   }
 }
 
-function composeMessage(id, model, effort, project, prompt) {
-  const rel = path.relative(HOME, project);
-  const where = rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? project : path.join("~", rel);
-  return [
-    `${marks(id).tag} Request from a Claude Code session.`,
-    `1) Summon one ${model} subagent at effort ${effort}, give it the request below, and copy its result into this chat. You do not need to check the model again after summoning it.`,
-    `2) This is read only. Read only the ${where} folder on the connected computer ${os.hostname()}. Do not create or change files, and run only commands that read. Do not open .env, key or credential files. If something should change, write it as a unified diff in the answer.`,
-    "3) Keep this request in this chat; do not pass it to other hubs or loops.",
-    "4) Send the answer as one message. Make its first line ASTRA_BEGIN_ followed directly by the request id, end the answer with the line 'Model: <name> / effort: <value>', and make its last line ASTRA_DONE_ followed directly by the request id. If you cannot do it, copy the error text you received exactly as it is, without translating or rewording it, give the reason, add a line with ASTRA_FAIL_ followed directly by the request id, a space and one word for the cause (approval if it needs my approval, computer if the connected computer cannot be read, model if the model cannot be summoned, other otherwise), and add the same first and last lines.",
-    "",
-    prompt.trim(),
-    "",
-    marks(id).end,
-  ].join("\n");
-}
-
-function newId() {
-  return `r${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36).padStart(2, "0")}`;
-}
-
 function projectDir(explicit) {
   if (explicit) return path.resolve(explicit);
   const git = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
@@ -411,15 +383,6 @@ function collect(egoPath, base, label, id, timeoutMin) {
   return { ...reply, id };
 }
 
-// Send one request to the dot and bring back its reply.
-function ask(egoPath, base, opts, project, prompt, model) {
-  const id = newId();
-  const sent = withLock(() => send(egoPath, base, id, composeMessage(id, model, opts.effort, project, prompt)));
-  if (!sent.ok) dieUnusable(sent, sent.why);
-  say(`sent ${id} (${model})`);
-  return collect(egoPath, base, sent.label, id, opts.timeoutMin);
-}
-
 // Why the dot could not carry out a request: the model error arrives word for word, any other cause as the word on
 // the request's ASTRA_FAIL_ line.
 function failureOf(reply) {
@@ -444,33 +407,94 @@ function finishReply(reply, opts) {
   dieOnFailure(reply);
 }
 
-function runAsk(opts) {
-  const { config, egoPath, base } = ready();
-  if (!opts.file && process.stdin.isTTY) die(EXIT.usage, "pass the request with --file <path> or on stdin");
-  let prompt = "";
-  try {
-    prompt = fs.readFileSync(opts.file || 0, "utf8").trim();
-  } catch (error) {
-    die(EXIT.usage, `could not read the request: ${error.message}`);
-  }
-  if (!prompt) die(EXIT.usage, "the request is empty");
-  finishReply(ask(egoPath, base, opts, projectDir(opts.project), prompt, config.model || MODELS[0]), opts);
+// Read one weekly allowance from the same Ego profile as the outgoing
+// request. A missing value is not permission to spend.
+function remaining(egoPath, base) {
+  return withLock(() => ego(egoPath, base, `${CLOSE_PAGE}
+const tabs = await task.tabs();
+const spare = tabs.find(t => isBlank(t.url) && t.openedBy !== "unknown");
+const page = spare ? task.page(spare.label) : await task.newPage();
+let n = null;
+try {
+  await page.goto("https://chatgpt.com/settings/usage?tab=overview");
+  await page.waitForFunction(() => /%\\s*(남음|remaining|left)/i.test(document.querySelector("main")?.innerText || ""), undefined, {timeout:20000}).catch(() => {});
+  const text = await page.evaluate(() => location.origin === "https://chatgpt.com" && location.pathname.startsWith("/settings/usage") ? document.querySelector("main")?.innerText || "" : "");
+  n = (${weeklyRemaining.toString()})(text);
+} finally { await closePage(page.label); }
+out({ remaining:n });`).remaining);
 }
 
-function runRead(opts) {
-  const { egoPath, base } = ready();
+function readExisting(binding, id, minutes) {
+  const { egoPath, base } = binding;
   const opened = withLock(() => ego(egoPath, base, `${OPEN}${CLOSE_PAGE}
-const ok = at.path.startsWith("/dots/");
+const ok = at.correct;
 if (!ok) await closePage(page.label);
 out({ ok, signedOut: at.signedOut, label: page.label });`));
-  if (!opened.ok) dieUnusable(opened, `the dot chat did not open. Run: ${RUN} setup`);
-  finishReply(collect(egoPath, base, opened.label, opts.id, opts.timeoutMin), opts);
+  if (!opened.ok) dieUnusable(opened, "the configured dot chat did not open");
+  return collect(egoPath, base, opened.label, id, minutes);
+}
+
+function runReviewCommand(opts, testPrompt) {
+  const binding = ready();
+  const { config, base, egoPath } = binding;
+  const root = path.join(HOME,".cache","dastra","reviews");
+  if (opts.cmd === "usage") {
+    const weekly = remaining(egoPath,base);
+    console.log(JSON.stringify({ weekly, stopAt:Math.max(config.stopAt ?? 0,opts.stopAt ?? 0) }));
+    if (weekly === null) process.exitCode=17;
+    return;
+  }
+  let prompt = "";
+  if (opts.cmd !== "read") {
+    if (!testPrompt && !opts.file && process.stdin.isTTY) die(EXIT.usage, "pass the request with --file <path> or on stdin");
+    prompt = testPrompt ?? fs.readFileSync(opts.file || 0,"utf8").trim();
+    opts.project = projectDir(opts.project);
+  }
+  const io = {
+    root,
+    remaining: () => remaining(egoPath,base),
+    location: project => {
+      const rel=path.relative(HOME,project);
+      const where = rel === ".." || rel.startsWith(".."+path.sep) || path.isAbsolute(rel) ? project : path.join("~",rel);
+      return where+" on the connected computer "+os.hostname();
+    },
+    dispatch(id,message) {
+      say("request "+id);
+      const sent = withLock(() => send(egoPath,base,id,message));
+      if (!sent.ok) throw Object.assign(Error(sent.why || "Cannot send"), {notSent:!!sent.notSent,exit:sent.signedOut ? EXIT.signIn : EXIT.failed});
+      say("sent "+id);
+      return collect(egoPath,base,sent.label,id,opts.timeoutMin);
+    },
+    read: id => readExisting(binding,id,opts.timeoutMin),
+  };
+  const result = runReview(opts,config,prompt,io);
+  if (testPrompt) {
+    const row = result.rows[0];
+    if (row.reason === "model-or-effort") die(EXIT.model, "The reported model or effort does not match the setup request.");
+    return { id:result.id, done:true, marked:true, text:row.output || row.detail || "" };
+  }
+  if (result.legacy) return finishReply({...result,done:true,marked:true},opts);
+  if (result.batch || opts.json) console.log(JSON.stringify(result));
+  else {
+    const row=result.rows[0];
+    if (row.cached) say("cached response from "+row.source);
+    if (row.status==="ok") {
+      console.log(row.output);
+      if (row.spec==="unknown") say("Model or effort unreported. No cache entry written.");
+    } else say(row.detail || row.reason);
+  }
+  const bad=result.rows.filter(r=>r.status!=="ok");
+  if (bad.length) {
+    const codes={approval:13,computer:14,model:15,"model-or-effort":15};
+    process.exitCode=result.batch ? 18 : (codes[bad[0].reason] || 1);
+    say("Failed items: "+bad.map(r=>r.id+" ("+r.reason+")").join(", "));
+  }
 }
 
 function runCheck() {
   const { egoPath, base } = ready();
   const state = withLock(() => ego(egoPath, base, `${OPEN}${CLOSE_PAGE}
-out({ ok: at.path.startsWith("/dots/") && at.boxes === 1, signedOut: at.signedOut });
+out({ ok: at.correct && at.boxes === 1, signedOut: at.signedOut });
 await closePage(page.label);`));
   if (state.ok) return console.log("ok: the dot chat opens");
   dieUnusable(state, `the dot chat did not open. Run: ${RUN} setup`);
@@ -633,7 +657,7 @@ function runSetup(opts) {
     openSignIn(egoPath, pool[0].id);
     die(EXIT.signIn, `ChatGPT is not signed in in Ego Lite. A ChatGPT sign-in page is now open in Ego Lite (profile "${pool[0].name}"). Ask the user to sign in there, then run setup again.`);
   }
-  const config = { dotUrl: chosen.dotUrl, profileId: chosen.id, profileName: chosen.name, model: opts.model || old.model || MODELS[0], ego: egoPath };
+  const config = { stopAt: old.stopAt, dotUrl: chosen.dotUrl, profileId: chosen.id, profileName: chosen.name, model: opts.model || old.model || MODELS[0], ego: egoPath };
   // A space keeps the profile it was made with, so end the old one when the profile changes.
   if (old.profileId && old.profileId !== config.profileId) closeSpace(egoPath, SPACE);
   writeConfig(config);
@@ -657,14 +681,16 @@ function runSetup(opts) {
   if (!desktopAppRunning()) say("the ChatGPT desktop app does not seem to be running; the dot reaches this computer through it.");
   if (!opts.test) return report(config, state.found ? "ready (test skipped)" : "ready (test skipped; the standing-approval block was not checked)");
 
-  const base = baseOf(config);
   const prompt = "Connection test. In the folder above, open SKILL.md and copy its second line (the one that starts with name:) exactly. Open no other file, and write nothing besides that line and the lines the format asks for.";
-  let reply = ask(egoPath, base, opts, SKILL_DIR, prompt, config.model);
+  const probeModel = model => runReviewCommand({
+    cmd:"ask", model, project:SKILL_DIR, effort:opts.effort, timeoutMin:opts.timeoutMin, stopAt:opts.stopAt
+  },prompt);
+  let reply = probeModel(config.model);
   if (reply.done && failureOf(reply) === "model" && !opts.model) {
     const other = MODELS.find((m) => m !== config.model);
     say(`${config.model} is not open to this ChatGPT account; trying ${other}`);
-    reply = ask(egoPath, base, opts, SKILL_DIR, prompt, other);
-    if (reply.done && failureOf(reply) !== "model") {
+    reply = probeModel(other);
+    if (reply.done && !failureOf(reply) && /name:\s*astra\b/.test(reply.text)) {
       config.model = other;
       writeConfig(config);
     }
@@ -694,11 +720,18 @@ function runUninstall() {
   console.log(`removed ${CONFIG}. To finish, run: claude plugin uninstall dastra@dastra`);
 }
 
-const COMMANDS = { ask: runAsk, read: runRead, check: runCheck, setup: runSetup, uninstall: runUninstall };
+const COMMANDS = {
+  ask:runReviewCommand, batch:runReviewCommand, retry:runReviewCommand,
+  read:runReviewCommand, usage:runReviewCommand, check:runCheck, setup:runSetup, uninstall:runUninstall
+};
 
 try {
-  const opts = parseArgs(process.argv.slice(2));
-  COMMANDS[opts.cmd](opts);
+  if (process.argv[2] === "--version") console.log(VERSION);
+  else {
+    const opts = parseArgs(process.argv.slice(2));
+    COMMANDS[opts.cmd](opts);
+  }
 } catch (error) {
-  die(EXIT.failed, error.message);
+  say(error.message);
+  process.exitCode=error.exit || EXIT.failed;
 }
